@@ -1,18 +1,22 @@
-"""Pricing calculation stub with 5 fictional rules (S5-DOC quote pricing stub)."""
+"""价格规则计算接口桩（内置 5 条虚构规则，模拟 S5-DOC POST /api/pricing/calculate）。"""
 
 from dataclasses import dataclass
 from typing import Any
+import uuid
+
+from fastapi import APIRouter, FastAPI
+from pydantic import BaseModel, Field
 
 
 @dataclass(frozen=True)
 class FictionalPriceRule:
-    """Fictional pricing rule in integer fen."""
+    """以整型分为单位的虚构价格规则。"""
 
     rule_id: str
     rule_version: str
     product_code: str
     unit_price_fen: int
-    discount_rate_bp: int  # basis points (e.g. 500 = 5%)
+    discount_rate_bp: int  # 基点（例如 500 表示 5%）
 
 
 RULES: dict[str, FictionalPriceRule] = {
@@ -31,8 +35,26 @@ TIER_DISCOUNT_BP: dict[str, int] = {
 }
 
 
+class LineItemInput(BaseModel):
+    """报价明细行输入模型。"""
+
+    product_code: str
+    quantity: int = Field(..., ge=1)
+    unit: str
+    term_months: int | None = Field(default=1, ge=1)
+    start_date: str
+
+
+class CalculateRequest(BaseModel):
+    """POST /api/pricing/calculate 请求体模型。"""
+
+    site_id: uuid.UUID
+    member_tier: str = "standard"
+    line_items: list[LineItemInput] = Field(..., min_length=1)
+
+
 def calculate_pricing_stub(request_payload: dict[str, Any]) -> dict[str, Any]:
-    """Simulate POST /api/pricing/calculate returning integer-fen breakdown."""
+    """模拟 S5-DOC 价格规则计算逻辑，返回整型分明细与汇总。"""
     tier = request_payload.get("member_tier", "standard")
     tier_bp = TIER_DISCOUNT_BP.get(tier, 0)
     calc_lines: list[dict[str, Any]] = []
@@ -65,7 +87,7 @@ def calculate_pricing_stub(request_payload: dict[str, Any]) -> dict[str, Any]:
         total_discount += line_discount_fen
 
     taxable = sum_subtotal - total_discount
-    tax_fen = (taxable * 600) // 10000  # 6% VAT in integer fen
+    tax_fen = (taxable * 600) // 10000  # 6% 增值税（整型分）
     total_fen = taxable + tax_fen
 
     return {
@@ -76,3 +98,19 @@ def calculate_pricing_stub(request_payload: dict[str, Any]) -> dict[str, Any]:
         "tax_fen": tax_fen,
         "total_fen": total_fen,
     }
+
+
+pricing_stub_router = APIRouter()
+
+
+@pricing_stub_router.post("/api/pricing/calculate")
+def pricing_calculate_stub_endpoint(payload: CalculateRequest) -> dict[str, Any]:
+    """价格规则计算接口桩路由（POST /api/pricing/calculate）。"""
+    return calculate_pricing_stub(payload.model_dump(mode="json"))
+
+
+def create_pricing_stub_app() -> FastAPI:
+    """构造仅挂载价格规则计算接口桩的独立 FastAPI 应用，供客户端默认 ASGI 传输使用。"""
+    stub_app = FastAPI(title="Pricing Stub App", version="0.1.0")
+    stub_app.include_router(pricing_stub_router)
+    return stub_app
